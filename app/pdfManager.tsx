@@ -16,8 +16,6 @@ import {
 const AVAILABLE_PDFS = [
   { name: "carteirinha-pedro", label: "👤 Carteirinha Pedro" },
   { name: "carteirinha-rafa", label: "👤 Carteirinha Rafa" },
-  { name: "documento", label: "📄 Documento Padrão" },
-  { name: "carteira", label: "💳 Carteira Digital" },
   // Adicione novos PDFs seguindo o padrão: { name: "nome-do-arquivo", label: "Descrição" }
 ];
 
