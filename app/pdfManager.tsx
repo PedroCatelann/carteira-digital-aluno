@@ -1,98 +1,75 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import * as DocumentPicker from "expo-document-picker";
 import { useRouter } from "expo-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
+  ActivityIndicator,
   Alert,
-  FlatList,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
 
-// Lista de PDFs disponíveis na pasta assets/documents
-// IMPORTANTE: Manter sincronizado com PDF_MAP em wallet.tsx
-const AVAILABLE_PDFS = [
-  { name: "carteirinha-pedro", label: "👤 Carteirinha Pedro" },
-  { name: "carteirinha-rafa", label: "👤 Carteirinha Rafa" },
-  // Adicione novos PDFs seguindo o padrão: { name: "nome-do-arquivo", label: "Descrição" }
-];
-
 export default function PDFManagerScreen() {
-  const [pdfName, setPdfName] = useState("");
   const [loading, setLoading] = useState(false);
+  const [selectedFile, setSelectedFile] = useState<{
+    name: string;
+    uri: string;
+  } | null>(null);
   const router = useRouter();
 
-  const handleLoadPdf = async () => {
-    if (!pdfName.trim()) {
-      Alert.alert("Erro", "Digite o nome do arquivo");
-      return;
-    }
+  // Carregar arquivo selecionado anteriormente
+  useEffect(() => {
+    loadSelectedFile();
+  }, []);
 
-    setLoading(true);
-
+  const loadSelectedFile = async () => {
     try {
-      const cleanName = pdfName.trim().toLowerCase();
-
-      // Verificar se o PDF existe na lista de disponíveis
-      const pdfExists = AVAILABLE_PDFS.find(
-        (pdf) => pdf.name.toLowerCase() === cleanName,
-      );
-
-      if (!pdfExists) {
-        Alert.alert(
-          "PDF Não Encontrado",
-          `O arquivo "${cleanName}.pdf" não existe na pasta de documentos.\n\nPDFs disponíveis:\n${AVAILABLE_PDFS.map((p) => `• ${p.name}`).join("\n")}`,
-        );
-        setLoading(false);
-        return;
+      const saved = await AsyncStorage.getItem("selectedPdf");
+      if (saved) {
+        setSelectedFile(JSON.parse(saved));
       }
-
-      // Salvar o nome do PDF no AsyncStorage
-      await AsyncStorage.setItem("pdfName", cleanName);
-      console.log("✅ PDF salvo:", cleanName);
-
-      // Verificar que foi salvo
-      const saved = await AsyncStorage.getItem("pdfName");
-      console.log("📱 Verificação - PDF salvo na memória:", saved);
-
-      Alert.alert(
-        "Sucesso",
-        `PDF "${pdfExists.label}" carregado com sucesso!`,
-        [
-          {
-            text: "OK",
-            onPress: () => {
-              setPdfName("");
-              router.push("/wallet");
-            },
-          },
-        ],
-      );
     } catch (error) {
-      console.error("❌ Erro ao carregar PDF:", error);
-      Alert.alert("Erro", "Não foi possível carregar o PDF");
-    } finally {
-      setLoading(false);
+      console.error("❌ Erro ao carregar arquivo salvo:", error);
     }
   };
 
-  const handleSelectPdf = async (name: string) => {
-    setLoading(true);
+  const handlePickPdf = async () => {
     try {
-      await AsyncStorage.setItem("pdfName", name);
-      console.log("✅ PDF selecionado:", name);
+      setLoading(true);
 
-      Alert.alert("Sucesso", "PDF carregado!", [
-        {
-          text: "OK",
-          onPress: () => {
-            setPdfName("");
-            router.push("/wallet");
+      const result = await DocumentPicker.getDocumentAsync({
+        type: "application/pdf",
+      });
+
+      if (!result.canceled && result.assets.length > 0) {
+        const file = result.assets[0];
+        console.log("📄 PDF selecionado:", file.name, file.uri);
+
+        // Salvar informações do PDF no AsyncStorage
+        await AsyncStorage.setItem(
+          "selectedPdf",
+          JSON.stringify({
+            name: file.name,
+            uri: file.uri,
+          }),
+        );
+
+        setSelectedFile({
+          name: file.name,
+          uri: file.uri,
+        });
+
+        Alert.alert("Sucesso", `PDF "${file.name}" selecionado!`, [
+          {
+            text: "Visualizar",
+            onPress: () => {
+              router.push("/wallet");
+            },
           },
-        },
-      ]);
+        ]);
+      }
     } catch (error) {
       console.error("❌ Erro ao selecionar PDF:", error);
       Alert.alert("Erro", "Não foi possível selecionar o PDF");
@@ -104,62 +81,69 @@ export default function PDFManagerScreen() {
   return (
     <View style={styles.container}>
       <View style={styles.header}>
-        <Text style={styles.title}>📂 Gerenciar PDF</Text>
+        <Text style={styles.title}>📂 Selecionar PDF</Text>
       </View>
 
       <View style={styles.content}>
-        {/* Seção de input */}
-        <View style={styles.inputSection}>
-          <Text style={styles.sectionTitle}>Carregar PDF por Nome</Text>
-          <Text style={styles.label}>Digite o nome do arquivo (sem .pdf):</Text>
-          <TextInput
-            style={styles.input}
-            placeholder="Ex: documento, carteirinha-pedro"
-            value={pdfName}
-            onChangeText={setPdfName}
-            editable={!loading}
-            placeholderTextColor="#999"
-          />
+        {/* Seção principal */}
+        <View style={styles.mainSection}>
+          <View style={styles.iconContainer}>
+            <Text style={styles.largeIcon}>📄</Text>
+          </View>
+
+          <Text style={styles.mainTitle}>Escolha um PDF</Text>
+          <Text style={styles.mainSubtitle}>
+            Selecione um arquivo PDF do seu dispositivo
+          </Text>
+
           <TouchableOpacity
-            style={[styles.loadButton, loading && styles.buttonDisabled]}
-            onPress={handleLoadPdf}
+            style={[styles.pickButton, loading && styles.buttonDisabled]}
+            onPress={handlePickPdf}
             disabled={loading}
           >
-            <Text style={styles.loadButtonText}>
-              {loading ? "Carregando..." : "Carregar PDF"}
-            </Text>
+            {loading ? (
+              <ActivityIndicator color="#fff" size="small" />
+            ) : (
+              <Text style={styles.pickButtonText}>
+                📁 Procurar PDF no Dispositivo
+              </Text>
+            )}
           </TouchableOpacity>
         </View>
 
-        {/* Seção de PDFs disponíveis */}
-        <View style={styles.availableSection}>
-          <Text style={styles.sectionTitle}>PDFs Disponíveis</Text>
-          <FlatList
-            data={AVAILABLE_PDFS}
-            keyExtractor={(item) => item.name}
-            scrollEnabled={false}
-            renderItem={({ item }) => (
-              <TouchableOpacity
-                style={styles.pdfItem}
-                onPress={() => handleSelectPdf(item.name)}
-                disabled={loading}
-              >
-                <View style={styles.pdfInfo}>
-                  <Text style={styles.pdfLabel}>{item.label}</Text>
-                  <Text style={styles.pdfName}>{item.name}.pdf</Text>
-                </View>
-                <Text style={styles.selectArrow}>→</Text>
-              </TouchableOpacity>
-            )}
-          />
-        </View>
+        {/* Arquivo selecionado */}
+        {selectedFile && (
+          <View style={styles.selectedSection}>
+            <Text style={styles.selectedTitle}>Arquivo Selecionado</Text>
+            <View style={styles.fileCard}>
+              <Text style={styles.fileIcon}>✅</Text>
+              <View style={styles.fileInfo}>
+                <Text style={styles.fileName} numberOfLines={2}>
+                  {selectedFile.name}
+                </Text>
+                <Text style={styles.fileUri} numberOfLines={1}>
+                  {selectedFile.uri.substring(
+                    selectedFile.uri.lastIndexOf("/") + 1,
+                  )}
+                </Text>
+              </View>
+            </View>
 
-        {/* Dica */}
-        <View style={styles.tipSection}>
-          <Text style={styles.tipTitle}>💡 Dica:</Text>
-          <Text style={styles.tipText}>
-            Para adicionar novos PDFs, coloque-os na pasta{"\n"}
-            <Text style={styles.monospace}>assets/documents/</Text>
+            <TouchableOpacity
+              style={styles.viewButton}
+              onPress={() => router.push("/wallet")}
+            >
+              <Text style={styles.viewButtonText}>👁️ Visualizar PDF</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
+        {/* Informações */}
+        <View style={styles.infoSection}>
+          <Text style={styles.infoTitle}>💡 Informações</Text>
+          <Text style={styles.infoText}>
+            • Suporta arquivos PDF de qualquer tamanho{"\n"}• Selecione um
+            arquivo do seu dispositivo{"\n"}• O PDF será exibido imediatamente
           </Text>
         </View>
       </View>
@@ -188,107 +172,117 @@ const styles = StyleSheet.create({
     flex: 1,
     padding: 16,
   },
-  inputSection: {
+  mainSection: {
     backgroundColor: "#fff",
-    borderRadius: 12,
-    padding: 16,
+    borderRadius: 16,
+    padding: 32,
+    alignItems: "center",
     marginBottom: 20,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: "#e0e0e0",
   },
-  sectionTitle: {
-    fontSize: 16,
-    fontWeight: "600",
-    color: "#333",
-    marginBottom: 12,
+  iconContainer: {
+    marginBottom: 16,
   },
-  label: {
+  largeIcon: {
+    fontSize: 72,
+  },
+  mainTitle: {
+    fontSize: 24,
+    fontWeight: "700",
+    color: "#333",
+    marginBottom: 8,
+    textAlign: "center",
+  },
+  mainSubtitle: {
     fontSize: 14,
     color: "#666",
-    marginBottom: 8,
+    marginBottom: 24,
+    textAlign: "center",
   },
-  input: {
-    borderWidth: 1,
-    borderColor: "#ddd",
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    marginBottom: 12,
-    fontSize: 14,
-    color: "#333",
-    backgroundColor: "#fafafa",
-  },
-  loadButton: {
+  pickButton: {
     backgroundColor: "#007AFF",
-    borderRadius: 8,
-    paddingVertical: 12,
+    borderRadius: 12,
+    paddingVertical: 14,
+    paddingHorizontal: 24,
+    width: "100%",
     alignItems: "center",
   },
-  loadButtonText: {
+  pickButtonText: {
     color: "#fff",
-    fontSize: 14,
+    fontSize: 16,
     fontWeight: "600",
   },
   buttonDisabled: {
     opacity: 0.6,
   },
-  availableSection: {
+  selectedSection: {
     backgroundColor: "#fff",
     borderRadius: 12,
     padding: 16,
     marginBottom: 20,
-    borderWidth: 1,
-    borderColor: "#e0e0e0",
+    borderLeftWidth: 4,
+    borderLeftColor: "#4CAF50",
   },
-  pdfItem: {
+  selectedTitle: {
+    fontSize: 14,
+    fontWeight: "600",
+    color: "#333",
+    marginBottom: 12,
+  },
+  fileCard: {
     flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: "#f0f0f0",
+    alignItems: "flex-start",
+    backgroundColor: "#F0F0F0",
+    borderRadius: 8,
+    padding: 12,
+    marginBottom: 12,
   },
-  pdfInfo: {
+  fileIcon: {
+    fontSize: 24,
+    marginRight: 12,
+  },
+  fileInfo: {
     flex: 1,
   },
-  pdfLabel: {
+  fileName: {
     fontSize: 14,
     fontWeight: "600",
     color: "#333",
     marginBottom: 4,
   },
-  pdfName: {
+  fileUri: {
     fontSize: 12,
     color: "#999",
     fontFamily: "monospace",
   },
-  selectArrow: {
-    fontSize: 18,
-    color: "#007AFF",
-    marginLeft: 12,
+  viewButton: {
+    backgroundColor: "#4CAF50",
+    borderRadius: 8,
+    paddingVertical: 12,
+    alignItems: "center",
   },
-  tipSection: {
+  viewButtonText: {
+    color: "#fff",
+    fontSize: 14,
+    fontWeight: "600",
+  },
+  infoSection: {
     backgroundColor: "#E3F2FD",
     borderRadius: 12,
     padding: 12,
     borderLeftWidth: 4,
     borderLeftColor: "#007AFF",
   },
-  tipTitle: {
+  infoTitle: {
     fontSize: 14,
     fontWeight: "600",
     color: "#1976D2",
-    marginBottom: 4,
+    marginBottom: 8,
   },
-  tipText: {
+  infoText: {
     fontSize: 12,
     color: "#1565C0",
     lineHeight: 18,
-  },
-  monospace: {
-    fontFamily: "monospace",
-    backgroundColor: "#fff",
-    paddingHorizontal: 4,
-    paddingVertical: 2,
   },
 });

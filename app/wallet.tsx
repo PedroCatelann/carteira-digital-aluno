@@ -5,7 +5,6 @@ import { useCallback, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
-  Image,
   Platform,
   StyleSheet,
   Text,
@@ -14,24 +13,35 @@ import {
 } from "react-native";
 import WebView from "react-native-webview";
 
-// Criar um contexto para carregar PDFs dinamicamente
-const pdfContext = require.context("../assets/documents", false, /\.pdf$/);
-
-// Função para carregar PDF dinamicamente baseado no nome
-function getPdfAsset(pdfName: string): any {
+// Função para carregar PDF do URI (arquivo selecionado)
+async function loadPdfFromUri(uri: string): Promise<string> {
   try {
-    // Carregar o PDF usando o contexto dinâmico
-    const pdfAsset = pdfContext(`./${pdfName}.pdf`);
-    console.log("✅ PDF carregado dinamicamente:", pdfName);
-    return pdfAsset;
+    console.log("📖 Carregando PDF do URI:", uri);
+
+    // Fazer fetch do arquivo
+    const response = await fetch(uri);
+    const blob = await response.blob();
+    const reader = new FileReader();
+
+    const base64 = await new Promise<string>((resolve, reject) => {
+      reader.onloadend = () => {
+        const result = reader.result as string;
+        const base64Part = result.split(",")[1];
+        resolve(base64Part);
+      };
+      reader.onerror = reject;
+      reader.readAsDataURL(blob);
+    });
+
+    return base64;
   } catch (error) {
-    console.error("❌ PDF não encontrado:", pdfName);
-    throw new Error(`PDF não encontrado: ${pdfName}`);
+    console.error("❌ Erro ao carregar PDF:", error);
+    throw error;
   }
 }
 
 export default function DigitalWalletScreen() {
-  const [pdfName, setPdfName] = useState<string | null>(null);
+  const [pdfUri, setPdfUri] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const router = useRouter();
@@ -40,20 +50,30 @@ export default function DigitalWalletScreen() {
     useCallback(() => {
       console.log("🔄 Wallet screen focused - carregando PDF");
 
-      const loadPdfName = async () => {
+      const loadPdfFile = async () => {
         try {
           setLoading(true);
-          const savedName = await AsyncStorage.getItem("pdfName");
-          console.log("📱 PDF salvo na memória:", savedName);
+          const savedData = await AsyncStorage.getItem("selectedPdf");
+          console.log("📱 PDF salvo na memória:", savedData);
 
-          if (savedName && savedName.trim() !== "") {
-            setPdfName(savedName);
-            setError(null);
-            console.log("✅ PDF carregado:", savedName);
+          if (savedData) {
+            const { uri } = JSON.parse(savedData);
+            if (uri) {
+              setPdfUri(uri);
+              setError(null);
+              console.log("✅ PDF carregado:", uri);
+            } else {
+              console.log("⚠️ URI inválido");
+              setError(null);
+              setPdfUri(null);
+              setTimeout(() => {
+                router.replace("/pdfManager");
+              }, 500);
+            }
           } else {
             console.log("⚠️ Nenhum PDF configurado - indo para pdfManager");
             setError(null);
-            setPdfName(null);
+            setPdfUri(null);
             setTimeout(() => {
               router.replace("/pdfManager");
             }, 500);
@@ -66,7 +86,7 @@ export default function DigitalWalletScreen() {
         }
       };
 
-      loadPdfName();
+      loadPdfFile();
 
       return () => {
         console.log("🔙 Wallet screen unfocused");
@@ -84,12 +104,12 @@ export default function DigitalWalletScreen() {
         text: "Alterar",
         onPress: async () => {
           try {
-            await AsyncStorage.removeItem("pdfName");
+            await AsyncStorage.removeItem("selectedPdf");
             console.log("🗑️ PDF removido do AsyncStorage");
             // Recarregar a página
-            setPdfName(null);
+            setPdfUri(null);
             setError(null);
-            router.push("/setup");
+            router.push("/pdfManager");
           } catch (error) {
             console.error("Erro ao limpar PDF:", error);
             Alert.alert("Erro", "Não foi possível alterar o PDF");
@@ -123,16 +143,16 @@ export default function DigitalWalletScreen() {
     );
   }
 
-  if (!pdfName) {
+  if (!pdfUri) {
     return (
       <View style={styles.container}>
         <View style={styles.errorContainer}>
           <Text style={styles.errorText}>⚠️ Nenhum PDF configurado</Text>
           <TouchableOpacity
             style={styles.setupButton}
-            onPress={() => router.push("/setup")}
+            onPress={() => router.push("/pdfManager")}
           >
-            <Text style={styles.setupButtonText}>Ir para Configuração</Text>
+            <Text style={styles.setupButtonText}>Ir para Gerenciador</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -141,61 +161,27 @@ export default function DigitalWalletScreen() {
 
   return (
     <View style={styles.container}>
-      {/* <View style={styles.header}>
-        <View>
-          <Text style={styles.title}>📄 Carteira Digital</Text>
-          <Text style={styles.subtitle}>{pdfName}</Text>
-        </View>
-        <TouchableOpacity style={styles.changeButton} onPress={handleChangePdf}>
-          <Text style={styles.changeButtonText}>Trocar</Text>
-        </TouchableOpacity>
-      </View> */}
-
-      <PDFViewer pdfName={pdfName} />
-
-      {/* <View style={styles.footer}>
-        <Text style={styles.footerText}>📦 PDF nos assets do app</Text>
-      </View> */}
+      <PDFViewer pdfUri={pdfUri} />
     </View>
   );
 }
 
-function PDFViewer({ pdfName }: { pdfName: string }) {
-  const [pdfUri, setPdfUri] = useState<string>("");
+function PDFViewer({ pdfUri }: { pdfUri: string }) {
+  const [pdfBase64, setPdfBase64] = useState<string>("");
   const [loadError, setLoadError] = useState<string>("");
 
   useFocusEffect(
     useCallback(() => {
       const loadPdf = async () => {
         try {
-          console.log("📖 Carregando PDF:", pdfName);
+          console.log("📖 Carregando PDF do URI:", pdfUri);
           setLoadError("");
 
-          // Obter o asset usando a função
-          const pdfAsset = getPdfAsset(pdfName);
-
-          // Resolver o asset para obter a URI
-          const assetSource = Image.resolveAssetSource(pdfAsset);
-          console.log("✅ Asset source:", assetSource);
-
-          // Ler o arquivo como base64 usando fetch
-          const response = await fetch(assetSource.uri);
-          const blob = await response.blob();
-          const reader = new FileReader();
-
-          const base64 = await new Promise<string>((resolve, reject) => {
-            reader.onloadend = () => {
-              const result = reader.result as string;
-              const base64Part = result.split(",")[1];
-              resolve(base64Part);
-            };
-            reader.onerror = reject;
-            reader.readAsDataURL(blob);
-          });
+          // Carregar PDF do URI e converter para base64
+          const base64 = await loadPdfFromUri(pdfUri);
 
           console.log("✅ PDF convertido para base64, tamanho:", base64.length);
-          const dataUri = `data:application/pdf;base64,${base64}`;
-          setPdfUri(dataUri);
+          setPdfBase64(base64);
           setLoadError("");
         } catch (error) {
           const errorMsg =
@@ -206,7 +192,7 @@ function PDFViewer({ pdfName }: { pdfName: string }) {
       };
 
       loadPdf();
-    }, [pdfName]),
+    }, [pdfUri]),
   );
 
   if (loadError) {
@@ -217,7 +203,7 @@ function PDFViewer({ pdfName }: { pdfName: string }) {
     );
   }
 
-  if (!pdfUri) {
+  if (!pdfBase64) {
     return (
       <View style={styles.loadingContainer}>
         <ActivityIndicator size="large" color="#007AFF" />
@@ -225,11 +211,13 @@ function PDFViewer({ pdfName }: { pdfName: string }) {
     );
   }
 
+  const dataUri = `data:application/pdf;base64,${pdfBase64}`;
+
   if (Platform.OS === "web") {
-    return <PDFViewerWeb pdfUri={pdfUri} />;
+    return <PDFViewerWeb pdfUri={dataUri} />;
   }
 
-  return <PDFViewerMobile pdfUri={pdfUri} />;
+  return <PDFViewerMobile pdfUri={dataUri} />;
 }
 
 function PDFViewerWeb({ pdfUri }: { pdfUri: string }) {
