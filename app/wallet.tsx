@@ -14,11 +14,21 @@ import {
 } from "react-native";
 import WebView from "react-native-webview";
 
-// Mapa de PDFs nos assets
-const PDF_MAP: { [key: string]: any } = {
-  documento: require("../assets/documents/carteirinha-pedro.pdf"),
-  carteira: require("../assets/documents/carteirinha-pedro.pdf"),
-};
+// Criar um contexto para carregar PDFs dinamicamente
+const pdfContext = require.context("../assets/documents", false, /\.pdf$/);
+
+// Função para carregar PDF dinamicamente baseado no nome
+function getPdfAsset(pdfName: string): any {
+  try {
+    // Carregar o PDF usando o contexto dinâmico
+    const pdfAsset = pdfContext(`./${pdfName}.pdf`);
+    console.log("✅ PDF carregado dinamicamente:", pdfName);
+    return pdfAsset;
+  } catch (error) {
+    console.error("❌ PDF não encontrado:", pdfName);
+    throw new Error(`PDF não encontrado: ${pdfName}`);
+  }
+}
 
 export default function DigitalWalletScreen() {
   const [pdfName, setPdfName] = useState<string | null>(null);
@@ -37,20 +47,15 @@ export default function DigitalWalletScreen() {
           console.log("📱 PDF salvo na memória:", savedName);
 
           if (savedName && savedName.trim() !== "") {
-            if (PDF_MAP[savedName]) {
-              setPdfName(savedName);
-              setError(null);
-              console.log("✅ PDF carregado:", savedName);
-            } else {
-              console.log("❌ PDF não encontrado nos assets:", savedName);
-              setError(`PDF não encontrado: ${savedName}`);
-            }
+            setPdfName(savedName);
+            setError(null);
+            console.log("✅ PDF carregado:", savedName);
           } else {
-            console.log("⚠️ Nenhum PDF configurado - indo para setup");
+            console.log("⚠️ Nenhum PDF configurado - indo para pdfManager");
             setError(null);
             setPdfName(null);
             setTimeout(() => {
-              router.replace("/setup");
+              router.replace("/pdfManager");
             }, 500);
           }
         } catch (error) {
@@ -156,7 +161,6 @@ export default function DigitalWalletScreen() {
 }
 
 function PDFViewer({ pdfName }: { pdfName: string }) {
-  const pdfAsset = PDF_MAP[pdfName];
   const [pdfUri, setPdfUri] = useState<string>("");
   const [loadError, setLoadError] = useState<string>("");
 
@@ -164,12 +168,11 @@ function PDFViewer({ pdfName }: { pdfName: string }) {
     useCallback(() => {
       const loadPdf = async () => {
         try {
-          console.log("📖 Carregando PDF asset:", pdfName);
+          console.log("📖 Carregando PDF:", pdfName);
+          setLoadError("");
 
-          if (!pdfAsset) {
-            setLoadError("PDF não encontrado nos assets");
-            return;
-          }
+          // Obter o asset usando a função
+          const pdfAsset = getPdfAsset(pdfName);
 
           // Resolver o asset para obter a URI
           const assetSource = Image.resolveAssetSource(pdfAsset);
@@ -198,12 +201,12 @@ function PDFViewer({ pdfName }: { pdfName: string }) {
           const errorMsg =
             error instanceof Error ? error.message : String(error);
           console.error("❌ Erro ao carregar PDF:", errorMsg);
-          setLoadError(`Erro: ${errorMsg}`);
+          setLoadError(`Erro ao carregar: ${errorMsg}`);
         }
       };
 
       loadPdf();
-    }, [pdfName, pdfAsset]),
+    }, [pdfName]),
   );
 
   if (loadError) {

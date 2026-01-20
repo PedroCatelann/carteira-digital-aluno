@@ -72,7 +72,14 @@ export default function RootLayout() {
           name="wallet"
           options={{
             title: "Carteira Digital",
-            drawerLabel: "Carteira Digital",
+            drawerLabel: "💳 Carteira Digital",
+          }}
+        />
+        <Drawer.Screen
+          name="pdfManager"
+          options={{
+            title: "Gerenciar PDF",
+            drawerLabel: "📂 Gerenciar PDF",
           }}
         />
         {/* Esconder rotas que não queremos no menu */}
